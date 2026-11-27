@@ -48,7 +48,6 @@ body { font-family: var(--f-body); background: var(--bg); color: var(--ink); min
   background: linear-gradient(135deg, var(--steel), #1c4a6b);
   display: flex; align-items: center; justify-content: center;
 }
-.brand-mark svg { width: 16px; height: 16px; stroke: #fff; }
 .brand-text { font-family: var(--f-display); font-size: 1rem; font-weight: 600; color: #fff; }
 .brand-text .dim { color: #7c93a8; font-weight: 500; }
 #sidebar {
@@ -81,7 +80,7 @@ body { font-family: var(--f-body); background: var(--bg); color: var(--ink); min
 .filters-row { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
 .filters-row label { font-size: .76rem; font-weight: 600; color: var(--muted); font-family: var(--f-mono); text-transform: uppercase; }
 .filters-row select { font-family: var(--f-body); font-size: .8rem; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); }
-.btn { font-family: var(--f-body); font-size: .76rem; font-weight: 600; padding: 6px 14px; border-radius: 6px; border: none; cursor: pointer; background: transparent; color: var(--sig-red); border: 1px solid var(--sig-red); }
+.btn { font-family: var(--f-body); font-size: .76rem; font-weight: 600; padding: 6px 14px; border-radius: 6px; cursor: pointer; background: transparent; color: var(--sig-red); border: 1px solid var(--sig-red); }
 </style>
 </head>
 <body>
@@ -103,16 +102,16 @@ body { font-family: var(--f-body); background: var(--bg); color: var(--ink); min
 
 <main id="main">
   <div class="kpi-strip">
-    <div class="kpi-card"><div class="kpi-value" id="kpi-n">1,861</div><div class="kpi-label">Active Discharge Hours ($I < 0\text{ mA}$)</div></div>
-    <div class="kpi-card"><div class="kpi-value" id="kpi-mean">0.411</div><div class="kpi-label">Mean $P_{\text{norm,peak}}$</div></div>
-    <div class="kpi-card"><div class="kpi-value" id="kpi-median">0.356</div><div class="kpi-label">Median $P_{\text{norm,peak}}$</div></div>
+    <div class="kpi-card"><div class="kpi-value">1,861</div><div class="kpi-label">Active Discharge Hours ($I < 0\text{ mA}$)</div></div>
+    <div class="kpi-card"><div class="kpi-value">0.411</div><div class="kpi-label">Mean $P_{\text{norm,peak}}$</div></div>
+    <div class="kpi-card"><div class="kpi-value">0.356</div><div class="kpi-label">Median $P_{\text{norm,peak}}$</div></div>
     <div class="kpi-card"><div class="kpi-value">10</div><div class="kpi-label">Analyzed Devices</div></div>
   </div>
 
   <div id="exp-hourly" class="tab-pane">
     <div class="page-header">
       <div class="page-title">Hourly Peak-Rate Normalized Energy ($P_{\text{norm,peak}}$)</div>
-      <div class="page-desc">Circadian consumption trajectory computed strictly over active discharge intervals ($N = 1,861$, excluding charging and neutral hours).</div>
+      <div class="page-desc">Circadian consumption trajectory computed strictly over active discharge intervals.</div>
     </div>
     <div class="filters-row">
       <label for="device-hourly">Global Device Filter</label>
@@ -133,7 +132,7 @@ body { font-family: var(--f-body); background: var(--bg); color: var(--ink); min
   <div id="exp-device" class="tab-pane" style="display:none">
     <div class="page-header">
       <div class="page-title">Device Specs vs Peak-Rate Energy</div>
-      <div class="page-desc">Scatter distribution of reported Battery Capacity (mAh) against $P_{\text{norm,peak}}$.</div>
+      <div class="page-desc">Scatter distribution of reported Battery Capacity against $P_{\text{norm,peak}}$.</div>
     </div>
     <div class="panel"><div id="chart-device" class="chart-box"></div></div>
   </div>
@@ -141,7 +140,7 @@ body { font-family: var(--f-body); background: var(--bg); color: var(--ink); min
   <div id="exp-distribution" class="tab-pane" style="display:none">
     <div class="page-header">
       <div class="page-title">Active Discharge Energy Distribution</div>
-      <div class="page-desc">Frequency histogram of $P_{\text{norm,peak}}$ across the audited $N = 1,861$ active discharge cohort.</div>
+      <div class="page-desc">Frequency histogram of $P_{\text{norm,peak}}$ across the audited $N = 1,861$ cohort.</div>
     </div>
     <div class="panel"><div id="chart-distribution" class="chart-box"></div></div>
   </div>
@@ -178,27 +177,22 @@ let activeData = [];
 let currentFilter = { device: 'all', day: null };
 
 d3.csv("final_energy_analysis_data_normalized.csv").then(data => {
-  // 1. FILTER ACTIVE DISCHARGE (battery_current_avg < 0)
+  // 1. FILTER ACTIVE DISCHARGE ONLY (battery_current_avg < 0)
   let filtered = data.filter(d => +d.battery_current_avg < 0);
 
-  // 2. COMPUTE DURATION-INVARIANT PEAK-RATE NORMALIZATION (P_norm_peak) per device
-  let pRawMap = {};
+  // 2. PARSE & COMPUTE PEAK POWER PER DEVICE
+  let maxPowerByDev = {};
   filtered.forEach(d => {
     d.hour = +d.hour;
     d.day_of_week = +d.day_of_week;
     d.battery_capacity = +d.battery_capacity;
     d.p_raw = Math.abs(+d.battery_power_avg || 0);
-  });
-
-  // Find max p_raw per device
-  let maxPowerByDev = {};
-  filtered.forEach(d => {
     if (!maxPowerByDev[d.device_id] || d.p_raw > maxPowerByDev[d.device_id]) {
       maxPowerByDev[d.device_id] = d.p_raw;
     }
   });
 
-  // Assign p_norm_peak
+  // 3. COMPUTE DURATION-INVARIANT P_norm_peak
   filtered.forEach(d => {
     const maxP = maxPowerByDev[d.device_id] || 1;
     d.p_norm_peak = maxP > 0 ? d.p_raw / maxP : 0;
