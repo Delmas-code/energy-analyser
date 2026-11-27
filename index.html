@@ -1,0 +1,1266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mobile Energy Analyzer — Telemetry Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+
+<style>
+/* ══════════════════════════════════════════════════════════
+   RESET & DESIGN TOKENS
+══════════════════════════════════════════════════════════ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --ink:        #14202e;
+  --ink-soft:   #2a3b4d;
+  --steel:      #2f6690;
+  --steel-lt:   #e7edf3;
+  --steel-pale: #f4f7fa;
+  --bg:         #eef1f5;
+  --card:       #ffffff;
+  --border:     #d7dde5;
+  --muted:      #64748b;
+  --muted-lt:   #94a3b8;
+
+  --sig-green:  #3a9278;
+  --sig-green-bg: #e6f2ee;
+  --sig-amber:  #c98a3e;
+  --sig-amber-bg: #faf1e4;
+  --sig-red:    #b3462c;
+  --sig-red-bg: #fbebe6;
+
+  --sidebar:  242px;
+  --header:   60px;
+  --radius:   8px;
+  --shadow:   0 1px 2px rgba(20,32,46,.04), 0 4px 16px rgba(20,32,46,.06);
+
+  --f-display: 'Space Grotesk', sans-serif;
+  --f-body:    'IBM Plex Sans', system-ui, sans-serif;
+  --f-mono:    'IBM Plex Mono', 'Courier New', monospace;
+}
+html { scroll-behavior: smooth; }
+body { font-family: var(--f-body); background: var(--bg); color: var(--ink); min-height: 100vh; overflow-x: hidden; font-size: 14px; }
+svg.icon { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+
+/* ══════════════════════════════════════════════════════════
+   HEADER
+══════════════════════════════════════════════════════════ */
+#app-header {
+  position: fixed; top: 0; left: 0; right: 0; height: var(--header);
+  background: var(--ink); display: flex; align-items: center;
+  padding: 0 26px; gap: 20px; z-index: 100;
+  border-bottom: 1px solid rgba(255,255,255,.06);
+}
+.brand { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.brand-mark {
+  width: 30px; height: 30px; border-radius: 6px;
+  background: linear-gradient(135deg, var(--steel), #1c4a6b);
+  display: flex; align-items: center; justify-content: center;
+}
+.brand-mark svg { width: 16px; height: 16px; stroke: #fff; }
+.brand-text { font-family: var(--f-display); font-size: 1rem; font-weight: 600; color: #fff; letter-spacing: -.01em; }
+.brand-text .dim { color: #7c93a8; font-weight: 500; }
+
+.view-toggle {
+  display: flex; align-items: center; gap: 2px;
+  background: rgba(255,255,255,.07); border-radius: 7px;
+  padding: 3px; margin-left: auto; flex-shrink: 0;
+}
+.view-toggle button {
+  font-family: var(--f-body); font-size: .76rem; font-weight: 600;
+  color: rgba(255,255,255,.55); background: transparent; border: none;
+  padding: 6px 16px; border-radius: 5px; cursor: pointer;
+  transition: all .18s; letter-spacing: .01em;
+}
+.view-toggle button.active { background: var(--steel); color: #fff; }
+.view-toggle button:not(.active):hover { color: rgba(255,255,255,.85); }
+
+/* ══════════════════════════════════════════════════════════
+   SIDEBAR
+══════════════════════════════════════════════════════════ */
+#sidebar {
+  position: fixed; top: var(--header); left: 0; bottom: 0;
+  width: var(--sidebar); background: var(--card);
+  border-right: 1px solid var(--border);
+  overflow-y: auto; z-index: 90; padding: 18px 0;
+}
+.sidebar-section-label {
+  font-family: var(--f-mono); font-size: .64rem; font-weight: 600; letter-spacing: .12em;
+  text-transform: uppercase; color: var(--muted-lt);
+  padding: 8px 22px 8px;
+}
+.nav-item {
+  display: flex; align-items: center; gap: 11px;
+  padding: 9px 22px; cursor: pointer;
+  border-left: 2px solid transparent;
+  font-size: .82rem; font-weight: 500; color: var(--ink-soft);
+  transition: all .14s; user-select: none;
+}
+.nav-item:hover { background: var(--steel-pale); }
+.nav-item.active {
+  border-left-color: var(--steel); background: var(--steel-lt);
+  color: var(--steel); font-weight: 600;
+}
+.nav-item svg { color: var(--muted-lt); }
+.nav-item.active svg { color: var(--steel); }
+.nav-badge {
+  margin-left: auto; font-family: var(--f-mono); font-size: .62rem; font-weight: 600;
+  color: var(--muted); background: var(--steel-pale);
+  padding: 2px 7px; border-radius: 4px; letter-spacing: .02em;
+}
+.nav-item.active .nav-badge { background: #fff; color: var(--steel); }
+
+/* ══════════════════════════════════════════════════════════
+   MAIN
+══════════════════════════════════════════════════════════ */
+#main { margin-top: var(--header); margin-left: var(--sidebar); padding: 26px 30px 60px; min-height: calc(100vh - var(--header)); }
+.view { display: none; }
+.view.active { display: block; }
+
+.page-header { margin-bottom: 22px; }
+.page-title { font-family: var(--f-display); font-size: 1.5rem; font-weight: 600; color: var(--ink); letter-spacing: -.01em; }
+.page-desc { font-size: .82rem; color: var(--muted); margin-top: 4px; max-width: 720px; line-height: 1.5; }
+
+.telemetry-strip {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  font-family: var(--f-mono); font-size: .7rem;
+  background: var(--ink); color: #cbd5e1;
+  padding: 9px 16px; border-radius: 6px; margin-top: 12px;
+  letter-spacing: .02em;
+}
+.telemetry-strip .seg { display: flex; align-items: center; gap: 6px; }
+.telemetry-strip .sep { color: #3a4d61; }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.status-dot.green { background: var(--sig-green); box-shadow: 0 0 0 3px rgba(58,146,120,.25); }
+.status-dot.amber { background: var(--sig-amber); box-shadow: 0 0 0 3px rgba(201,138,62,.25); }
+.status-dot.red   { background: var(--sig-red); box-shadow: 0 0 0 3px rgba(179,70,44,.25); }
+.telemetry-strip .status-text.green { color: #7fd4b8; }
+.telemetry-strip .status-text.amber { color: #e8bd82; }
+.telemetry-strip .status-text.red   { color: #e39b85; }
+
+.kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin: 20px 0 26px; }
+.kpi-card {
+  background: var(--card); border-radius: var(--radius);
+  padding: 16px 18px; box-shadow: var(--shadow);
+  border-left: 3px solid var(--steel); position: relative;
+}
+.kpi-card.green { border-left-color: var(--sig-green); }
+.kpi-card.red   { border-left-color: var(--sig-red); }
+.kpi-card.amber { border-left-color: var(--sig-amber); }
+.kpi-value {
+  font-family: var(--f-display); font-size: 1.85rem; font-weight: 600;
+  color: var(--ink); line-height: 1.1;
+  opacity: 0; transform: translateY(5px);
+  transition: opacity .45s ease, transform .45s ease;
+}
+.kpi-value.visible { opacity: 1; transform: translateY(0); }
+.kpi-label { font-size: .68rem; font-weight: 600; color: var(--muted); margin-top: 7px; text-transform: uppercase; letter-spacing: .05em; }
+
+.chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.chart-grid.cols-1 { grid-template-columns: 1fr; }
+.chart-grid.cols-3 { grid-template-columns: 1fr 1fr 1fr; }
+.panel { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px 20px; overflow: hidden; }
+.panel.full { grid-column: 1 / -1; }
+.panel-title { font-family: var(--f-display); font-size: .88rem; font-weight: 600; color: var(--ink); margin-bottom: 3px; }
+.panel-subtitle { font-size: .75rem; color: var(--muted); margin-bottom: 12px; line-height: 1.45; }
+.chart-box { width: 100%; height: 310px; }
+.chart-box.tall { height: 370px; }
+
+.filters-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+.filters-row label { font-size: .76rem; font-weight: 600; color: var(--muted); font-family: var(--f-mono); text-transform: uppercase; letter-spacing: .03em; }
+.filters-row select, .filters-row input {
+  font-family: var(--f-body); font-size: .8rem;
+  padding: 6px 10px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--card);
+  color: var(--ink); cursor: pointer;
+}
+.btn { font-family: var(--f-body); font-size: .76rem; font-weight: 600; padding: 6px 14px; border-radius: 6px; border: none; cursor: pointer; transition: background .15s; }
+.btn-outline { background: transparent; color: var(--sig-red); border: 1px solid var(--sig-red); }
+.btn-outline:hover { background: var(--sig-red-bg); }
+
+.policy-table { width: 100%; border-collapse: collapse; font-size: .8rem; }
+.policy-table th {
+  background: var(--ink); color: #cbd5e1; padding: 10px 14px;
+  text-align: left; font-weight: 600; font-size: .68rem; letter-spacing: .06em;
+  font-family: var(--f-mono); text-transform: uppercase;
+}
+.policy-table td { padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.policy-table tr:last-child td { border-bottom: none; }
+.policy-table tr:nth-child(even) td { background: var(--steel-pale); }
+.action-badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 10px 3px 8px; border-radius: 50px;
+  font-size: .68rem; font-weight: 600; font-family: var(--f-mono); letter-spacing: .02em;
+}
+.action-badge .dot { width: 6px; height: 6px; border-radius: 50%; }
+.action-run    { background: var(--sig-red-bg); color: #8f3821; }
+.action-run .dot { background: var(--sig-red); }
+.action-defer  { background: var(--steel-lt); color: #1c4a6b; }
+.action-defer .dot { background: var(--steel); }
+.action-charge { background: var(--sig-green-bg); color: #256b54; }
+.action-charge .dot { background: var(--sig-green); }
+
+.section-divider { border: none; border-top: 1px solid var(--border); margin: 26px 0; }
+
+@media (max-width: 900px) {
+  #sidebar { width: 58px; }
+  .nav-item span, .sidebar-section-label, .nav-badge { display: none; }
+  #main { margin-left: 58px; }
+  .chart-grid, .chart-grid.cols-3 { grid-template-columns: 1fr; }
+  .kpi-strip { grid-template-columns: 1fr 1fr; }
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+<defs>
+  <symbol id="i-logo" viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z" stroke-linejoin="round"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2 8.5a16 16 0 0 1 20 0M5.5 12.5a11 11 0 0 1 13 0M9 16.5a6 6 0 0 1 6 0"/><circle cx="12" cy="20" r="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 18h2M10 18h10M4 12h6M14 12h6"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="18" r="2"/><circle cx="12" cy="12" r="2"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-barchart" viewBox="0 0 24 24"><path d="M3 21V10M9 21V3M15 21v-7M21 21V7"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M7.3 10.8 15.7 7M7.3 13.2l8.4 3.8"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3 2 9l10 6 10-6-10-6Z"/><path d="m2 15 10 6 10-6M2 12l10 6 10-6"/></symbol>
+  <symbol id="i-battery" viewBox="0 0 24 24"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 10v4"/><path d="M6 12h2l1.5-3L11 15l1.5-3H14"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3Z" stroke-linejoin="round"/><path d="M12 10v4M12 17.5v.1"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 4v4M8 13v2M16 13v2"/><circle cx="12" cy="4" r="1.5" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+</defs>
+</svg>
+
+<header id="app-header">
+  <div class="brand">
+    <div class="brand-mark"><svg viewBox="0 0 24 24"><use href="#i-logo"/></svg></div>
+    <div class="brand-text">MOBILE ENERGY <span class="dim">ANALYZER</span></div>
+  </div>
+  <div class="view-toggle">
+    <button id="btn-exploration" class="active" onclick="switchView('exploration')">Exploration</button>
+    <button id="btn-aiml" onclick="switchView('aiml')">AI / ML Phases</button>
+  </div>
+</header>
+
+<nav id="sidebar">
+  <div id="nav-exploration">
+    <div class="sidebar-section-label">Exploration</div>
+    <div class="nav-item active" onclick="activateTab('exp-hourly', this)">
+      <svg class="icon"><use href="#i-clock"/></svg><span>Hourly Usage</span>
+    </div>
+    <div class="nav-item" onclick="activateTab('exp-dow', this)">
+      <svg class="icon"><use href="#i-calendar"/></svg><span>Day-of-Week</span>
+    </div>
+    <div class="nav-item" onclick="activateTab('exp-components', this)">
+      <svg class="icon"><use href="#i-cpu"/></svg><span>Components</span>
+    </div>
+    <div class="nav-item" onclick="activateTab('exp-connectivity', this)">
+      <svg class="icon"><use href="#i-wifi"/></svg><span>Connectivity</span>
+    </div>
+    <div class="nav-item" onclick="activateTab('exp-apps', this)">
+      <svg class="icon"><use href="#i-phone"/></svg><span>App Activity</span>
+    </div>
+    <div class="nav-item" onclick="activateTab('exp-device', this)">
+      <svg class="icon"><use href="#i-sliders"/></svg><span>Device Specs</span>
+    </div>
+    <div class="nav-item" onclick="activateTab('exp-schedule', this)">
+      <svg class="icon"><use href="#i-grid"/></svg><span>Schedules</span>
+    </div>
+    <div class="nav-item" onclick="activateTab('exp-distribution', this)">
+      <svg class="icon"><use href="#i-barchart"/></svg><span>Distribution</span>
+    </div>
+    <div class="nav-item" onclick="activateTab('exp-correlation', this)">
+      <svg class="icon"><use href="#i-share"/></svg><span>Correlation</span>
+    </div>
+  </div>
+
+  <div id="nav-aiml" style="display:none">
+    <div class="sidebar-section-label">AI / ML Pipeline</div>
+    <div class="nav-item active" onclick="activateTab('ph1', this)">
+      <svg class="icon"><use href="#i-layers"/></svg><span>Phase 1 — Personas</span>
+      <span class="nav-badge">K-MEANS</span>
+    </div>
+    <div class="nav-item" onclick="activateTab('ph2', this)">
+      <svg class="icon"><use href="#i-battery"/></svg><span>Phase 2 — TTE Model</span>
+      <span class="nav-badge">XGBOOST</span>
+    </div>
+    <div class="nav-item" onclick="activateTab('ph3', this)">
+      <svg class="icon"><use href="#i-alert"/></svg><span>Phase 3 — Anomalies</span>
+      <span class="nav-badge">ISO-FOREST</span>
+    </div>
+    <div class="nav-item" onclick="activateTab('ph4', this)">
+      <svg class="icon"><use href="#i-bot"/></svg><span>Phase 4 — RL Agent</span>
+      <span class="nav-badge">Q-LEARN</span>
+    </div>
+  </div>
+</nav>
+
+<main id="main">
+
+<div id="view-exploration" class="view active">
+
+  <div id="exp-hourly" class="tab-content active">
+    <div class="page-header">
+      <div class="page-title">Hourly Energy Usage</div>
+      <div class="page-desc">Average normalized device and battery energy consumption across all 24 hours.</div>
+    </div>
+    <div class="filters-row">
+      <label for="device-hourly">Global Device Filter</label>
+      <select id="device-hourly"><option value="all">All Devices</option></select>
+      <button class="btn btn-outline" id="reset-btn">Reset Filters</button>
+    </div>
+    <div class="panel"><div id="chart-hourly" class="chart-box tall"></div></div>
+  </div>
+
+  <div id="exp-dow" class="tab-content" style="display:none">
+    <div class="page-header">
+      <div class="page-title">Day-of-Week Energy Patterns</div>
+      <div class="page-desc">Click a bar to drill down by that day across all other charts.</div>
+    </div>
+    <div class="panel"><div id="chart-dow" class="chart-box tall"></div></div>
+  </div>
+
+  <div id="exp-components" class="tab-content" style="display:none">
+    <div class="page-header">
+      <div class="page-title">CPU / Screen / RAM Over Time</div>
+      <div class="page-desc">Hourly contribution of each system component for the selected device context.</div>
+    </div>
+    <div class="panel"><div id="chart-components-contribution" class="chart-box" style="height:520px;"></div></div>
+  </div>
+
+  <div id="exp-connectivity" class="tab-content" style="display:none">
+    <div class="page-header">
+      <div class="page-title">Connectivity &amp; Sensor Impact</div>
+      <div class="page-desc">Relationship between WiFi and mobile data transmission across devices.</div>
+    </div>
+    <div class="panel"><div id="chart-connectivity" class="chart-box tall"></div></div>
+  </div>
+
+  <div id="exp-apps" class="tab-content" style="display:none">
+    <div class="page-header">
+      <div class="page-title">App Activity Energy</div>
+      <div class="page-desc">Foreground vs background app counts stacked per device.</div>
+    </div>
+    <div class="panel"><div id="chart-apps" class="chart-box tall" style="height:420px;"></div></div>
+  </div>
+
+  <div id="exp-device" class="tab-content" style="display:none">
+    <div class="page-header">
+      <div class="page-title">Device Specs vs Energy</div>
+      <div class="page-desc">Battery capacity as a predictor of normalized energy consumption.</div>
+    </div>
+    <div class="panel"><div id="chart-device" class="chart-box tall"></div></div>
+  </div>
+
+  <div id="exp-schedule" class="tab-content" style="display:none">
+    <div class="page-header">
+      <div class="page-title">Energy Schedules</div>
+      <div class="page-desc">Drain level transitions (Actual → Optimized) and the optimized weekly heatmap per device.</div>
+    </div>
+    <div class="chart-grid">
+      <div class="panel">
+        <div class="panel-title">Drain Level Transition</div>
+        <div class="panel-subtitle">Flow view of how drain categories shift after optimization.</div>
+        <div id="chart-parcats" class="chart-box"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">Optimized Weekly Schedule</div>
+        <div class="panel-subtitle">Select a device from the global filter or view below.</div>
+        <div id="chart-ga-schedule" class="chart-box"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="exp-distribution" class="tab-content" style="display:none">
+    <div class="page-header">
+      <div class="page-title">Energy Distribution &amp; Variability</div>
+      <div class="page-desc">Histogram of normalized device energy — how concentrated or spread is daily usage?</div>
+    </div>
+    <div class="panel"><div id="chart-distribution" class="chart-box tall"></div></div>
+  </div>
+
+  <div id="exp-correlation" class="tab-content" style="display:none">
+    <div class="page-header">
+      <div class="page-title">Correlation Heatmap</div>
+      <div class="page-desc">Pearson correlation between key energy and usage features. Darker = stronger relationship.</div>
+    </div>
+    <div class="panel"><div id="chart-correlation" class="chart-box tall"></div></div>
+  </div>
+
+</div>
+
+
+<div id="view-aiml" class="view">
+
+  <div id="ph1" class="tab-content active">
+    <div class="page-header">
+      <div class="page-title">Phase 1 — Usage Persona Clustering</div>
+      <div class="page-desc">K-Means groups device-days into usage archetypes based on screen, network, battery, and CPU behavior.</div>
+      <div class="telemetry-strip">
+        <span class="seg" id="ph1-strip-k">MODEL: K-MEANS</span><span class="sep">/</span>
+        <span class="seg" id="ph1-strip-n">N=… DEVICE-DAYS</span><span class="sep">/</span>
+        <span class="seg" id="ph1-strip-sil">SILHOUETTE: …</span><span class="sep">/</span>
+        <span class="seg"><span class="status-dot amber"></span><span class="status-text amber">PRELIMINARY — DEVICE-COUNT LIMITED</span></span>
+      </div>
+    </div>
+    <div class="kpi-strip">
+      <div class="kpi-card"><div class="kpi-value" data-target="0">0</div><div class="kpi-label">Personas Detected</div></div>
+      <div class="kpi-card green"><div class="kpi-value" data-target="0">0</div><div class="kpi-label">Device-Days Clustered</div></div>
+      <div class="kpi-card amber"><div class="kpi-value" data-target="0" data-decimals="2">0</div><div class="kpi-label">Best Silhouette Score</div></div>
+      <div class="kpi-card red"><div class="kpi-value" data-target="0">0</div><div class="kpi-label">Unique Devices</div></div>
+    </div>
+    <div class="chart-grid">
+      <div class="panel">
+        <div class="panel-title">Cluster Size Distribution</div>
+        <div class="panel-subtitle">How many device-days fall into each persona — imbalance signals potential instability.</div>
+        <div id="ph1-cluster-sizes" class="chart-box"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">Persona Feature Profiles</div>
+        <div class="panel-subtitle">Each polygon is one persona — shape shows its behavioral signature across 5 key dimensions.</div>
+        <div id="ph1-radar" class="chart-box"></div>
+      </div>
+      <div class="panel full">
+        <div class="panel-title">Feature Intensity by Cluster</div>
+        <div class="panel-subtitle">Which features most strongly define each cluster. Darker = higher relative value.</div>
+        <div id="ph1-heatmap" class="chart-box"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="ph2" class="tab-content" style="display:none">
+    <div class="page-header">
+      <div class="page-title">Phase 2 — Predictive Energy Modeling</div>
+      <div class="page-desc">XGBoost regression predicts battery discharge rate from prior-day usage features to estimate Time to Empty.</div>
+      <div class="telemetry-strip">
+        <span class="seg">MODEL: XGBOOST (LAGGED)</span><span class="sep">/</span>
+        <span class="seg" id="ph2-strip-n">N=… TRAIN ROWS</span><span class="sep">/</span>
+        <span class="seg" id="ph2-strip-r2">R² (DEVICE-CV): …</span><span class="sep">/</span>
+        <span class="seg"><span class="status-dot red" id="ph2-status-dot"></span><span class="status-text red" id="ph2-status-text">AWAITING DATA</span></span>
+      </div>
+    </div>
+    <div class="kpi-strip">
+      <div class="kpi-card amber"><div class="kpi-value" data-target="0" data-decimals="3">0</div><div class="kpi-label">R² (Row-Level CV)</div></div>
+      <div class="kpi-card red"><div class="kpi-value" data-target="0" data-decimals="2">0</div><div class="kpi-label">R² (Device-Level CV)</div></div>
+      <div class="kpi-card"><div class="kpi-value" data-target="0" data-decimals="3">0</div><div class="kpi-label">MAE (pct-pts/hr)</div></div>
+      <div class="kpi-card green"><div class="kpi-value" data-target="0">0</div><div class="kpi-label">Training Rows (Strict Lag)</div></div>
+    </div>
+    <div class="chart-grid">
+      <div class="panel">
+        <div class="panel-title">Feature Importances</div>
+        <div class="panel-subtitle" id="ph2-imp-sub">Which prior-day signals drive the drain-rate prediction most.</div>
+        <div id="ph2-importance" class="chart-box"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">Row-Level vs Device-Level R²</div>
+        <div class="panel-subtitle">XGBoost drops sharply from row-level to device-level testing, and is compared against naive baselines on unseen devices.</div>
+        <div id="ph2-r2-comparison" class="chart-box"></div>
+      </div>
+      <div class="panel full">
+        <div class="panel-title">Drain Rate Distribution by Device</div>
+        <div class="panel-subtitle">Spread of actual drain rate per device — the range the model must predict across.</div>
+        <div id="ph2-drain-dist" class="chart-box"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="ph3" class="tab-content" style="display:none">
+    <div class="page-header">
+      <div class="page-title">Phase 3 — Anomaly Detection</div>
+      <div class="page-desc">Isolation Forest flags device-days that deviate from each device's own behavioral baseline.</div>
+      <div class="telemetry-strip">
+        <span class="seg">MODEL: ISOLATION FOREST</span><span class="sep">/</span>
+        <span class="seg">BASELINE: PER-DEVICE HISTORY</span><span class="sep">/</span>
+        <span class="seg" id="ph3-strip-flag">… FLAGGED</span><span class="sep">/</span>
+        <span class="seg"><span class="status-dot green"></span><span class="status-text green">RELIABLE AT CURRENT SCALE</span></span>
+      </div>
+    </div>
+    <div class="kpi-strip">
+      <div class="kpi-card red"><div class="kpi-value" data-target="0">0</div><div class="kpi-label">Anomalous Days Flagged</div></div>
+      <div class="kpi-card green"><div class="kpi-value" data-target="0">0</div><div class="kpi-label">Eligible Devices</div></div>
+      <div class="kpi-card amber"><div class="kpi-value" data-target="0">0</div><div class="kpi-label">Devices Skipped (Low History)</div></div>
+      <div class="kpi-card"><div class="kpi-value" data-target="0">0</div><div class="kpi-label">Double-Flagged (Both Checks)</div></div>
+    </div>
+    <div class="chart-grid">
+      <div class="panel full">
+        <div class="panel-title">Anomaly Scores Timeline</div>
+        <div class="panel-subtitle">Each dot is one device-day. X markers below the dashed line are flagged anomalies. Colored by device.</div>
+        <div id="ph3-timeline" class="chart-box tall"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">Device-Day Classification</div>
+        <div class="panel-subtitle">Normal vs anomalous vs skipped per device.</div>
+        <div id="ph3-breakdown" class="chart-box"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">Top Anomalous Days Ranked</div>
+        <div class="panel-subtitle">Lower score = more isolated = more anomalous.</div>
+        <div id="ph3-ranked" class="chart-box"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="ph4" class="tab-content" style="display:none">
+    <div class="page-header">
+      <div class="page-title">Phase 4 — Energy-Aware RL Scheduling</div>
+      <div class="page-desc">A Q-Learning agent learns to schedule deferrable tasks by trading battery savings against task freshness.</div>
+      <div class="telemetry-strip">
+        <span class="seg">MODEL: TABULAR Q-LEARNING</span><span class="sep">/</span>
+        <span class="seg">STATE: 10 BUCKETS × 3 ACTIONS</span><span class="sep">/</span>
+        <span class="seg" id="ph4-strip-ep">… EPISODES</span><span class="sep">/</span>
+        <span class="seg"><span class="status-dot green"></span><span class="status-text green">SIMULATION VALIDATED</span></span>
+      </div>
+    </div>
+    <div class="kpi-strip">
+      <div class="kpi-card green"><div class="kpi-value" data-target="0" data-decimals="1">0</div><div class="kpi-label">% Reward Improvement vs Random</div></div>
+      <div class="kpi-card"><div class="kpi-value" data-target="0" data-decimals="1" data-prefix="+">0</div><div class="kpi-label">Battery % Saved vs Random</div></div>
+      <div class="kpi-card amber"><div class="kpi-value" data-target="0">0</div><div class="kpi-label">Training Episodes</div></div>
+      <div class="kpi-card"><div class="kpi-value" data-target="0">0</div><div class="kpi-label">Q-Table Values (10×3)</div></div>
+    </div>
+    <div class="chart-grid">
+      <div class="panel">
+        <div class="panel-title">Learned Policy by Battery Level</div>
+        <div class="panel-subtitle">The 10–20% DEFER_CHARGING row emerged without being explicitly programmed.</div>
+        <div id="ph4-policy" class="chart-box"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">Agent vs Random Baseline</div>
+        <div class="panel-subtitle">Mean reward and final battery % across 20 held-out evaluation episodes.</div>
+        <div id="ph4-comparison" class="chart-box"></div>
+      </div>
+      <div class="panel full">
+        <div class="panel-title">Q-Table Heatmap</div>
+        <div class="panel-subtitle">Q-value intensity for all 30 state-action pairs. ★ marks the greedy action chosen per row.</div>
+        <div id="ph4-qtable" class="chart-box tall"></div>
+      </div>
+    </div>
+
+    <hr class="section-divider">
+    <div class="panel">
+      <div class="panel-title">Full Policy Table</div>
+      <div class="panel-subtitle" style="margin-bottom:16px">The complete exported policy (q_policy.json). At inference: battery_level // 10 → greedy_action. No ML framework needed on-device.</div>
+      <table class="policy-table" id="ph4-policy-table"></table>
+    </div>
+  </div>
+
+</div>
+</main>
+
+
+<script>
+function switchView(view) {
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.getElementById('view-' + view).classList.add('active');
+  document.getElementById('btn-exploration').classList.toggle('active', view === 'exploration');
+  document.getElementById('btn-aiml').classList.toggle('active', view === 'aiml');
+  document.getElementById('nav-exploration').style.display = view === 'exploration' ? '' : 'none';
+  document.getElementById('nav-aiml').style.display = view === 'aiml' ? '' : 'none';
+
+  const navGroup = view === 'exploration' ? 'nav-exploration' : 'nav-aiml';
+  const firstItem = document.querySelector('#' + navGroup + ' .nav-item');
+  if (firstItem) {
+    document.querySelectorAll('#' + navGroup + ' .nav-item').forEach(i => i.classList.remove('active'));
+    firstItem.classList.add('active');
+    const firstTabId = firstItem.getAttribute('onclick').match(/'([^']+)'/)[1];
+    showTab(view === 'exploration' ? 'view-exploration' : 'view-aiml', firstTabId);
+  }
+  if (view === 'aiml') animateKPIs();
+}
+function activateTab(tabId, el) {
+  const navGroup = el.closest('[id^="nav-"]');
+  const viewId = navGroup.id === 'nav-exploration' ? 'view-exploration' : 'view-aiml';
+  document.getElementById(viewId).querySelectorAll('.tab-content').forEach(t => t.style.display = 'none');
+  const target = document.getElementById(tabId);
+  if (target) target.style.display = '';
+  navGroup.querySelectorAll('.nav-item').forEach(i => i.classList.remove('active'));
+  el.classList.add('active');
+  if (viewId === 'view-aiml') animateKPIs();
+}
+function showTab(viewId, tabId) {
+  const view = document.getElementById(viewId);
+  view.querySelectorAll('.tab-content').forEach(t => t.style.display = 'none');
+  const target = document.getElementById(tabId);
+  if (target) target.style.display = '';
+}
+
+function animateKPIs() {
+  document.querySelectorAll('#view-aiml .kpi-value').forEach(el => {
+    const target = parseFloat(el.dataset.target);
+    const decimals = parseInt(el.dataset.decimals || 0);
+    const prefix = el.dataset.prefix || '';
+    const isNeg = target < 0;
+    const abs = Math.abs(target);
+    let start = null;
+    el.classList.remove('visible');
+    const duration = 650;
+    requestAnimationFrame(function step(ts) {
+      if (!start) start = ts;
+      const prog = Math.min((ts - start) / duration, 1);
+      const eased = 1 - Math.pow(1 - prog, 3);
+      const val = eased * abs;
+      el.textContent = (isNeg ? '-' : prefix) + val.toFixed(decimals);
+      if (prog < 1) requestAnimationFrame(step);
+      else el.textContent = (isNeg ? '-' : prefix) + abs.toFixed(decimals);
+    });
+    el.classList.add('visible');
+  });
+}
+
+const COL = {
+  ink: '#14202e', steel: '#2f6690', steelLt: '#7ca3c0',
+  green: '#3a9278', amber: '#c98a3e', red: '#b3462c',
+  grid: '#e7edf3', muted: '#64748b'
+};
+const PLY_FONT = { family: 'IBM Plex Sans, sans-serif', size: 11, color: COL.ink };
+const PLY_CONFIG = { responsive: true, displayModeBar: false };
+function layout(extra) {
+  return Object.assign({
+    plot_bgcolor: '#ffffff', paper_bgcolor: '#ffffff',
+    font: PLY_FONT, margin: { t: 18, l: 52, r: 18, b: 46 },
+    xaxis: { gridcolor: COL.grid, zerolinecolor: COL.grid, linecolor: COL.grid },
+    yaxis: { gridcolor: COL.grid, zerolinecolor: COL.grid, linecolor: COL.grid },
+    hoverlabel: { bgcolor: COL.ink, font: { family: 'IBM Plex Mono, monospace', size: 11, color: '#fff' }, bordercolor: COL.ink },
+  }, extra);
+}
+
+// ISSUE 2 HELPER: Truncate/clean long device strings
+function cleanDeviceName(name) {
+  if (!name) return '';
+  const str = String(name).trim();
+  if (str.length > 10) {
+    return str.substring(0, 8) + '…';
+  }
+  return str;
+}
+
+let globalData = [], componentData = [], gaSchedule = [];
+let currentFilter = { device: 'all', day: null, hour: null };
+
+d3.csv("final_energy_analysis_data_normalized.csv").then(data => {
+  data.forEach(d => {
+    d.hour = +d.hour; d.day_of_week = +d.day_of_week;
+    d.sum_norm_device = +d.sum_norm_device; d.sum_norm_battery = +d.sum_norm_battery;
+    d.avg_cpu = +d.avg_cpu; d.avg_screen_on = +d.avg_screen_on; d.avg_ram_usage = +d.avg_ram_usage;
+    d.num_foreground_apps = +d.num_foreground_apps; d.num_background_apps = +d.num_background_apps;
+    d.total_apps = +d.total_apps; d.battery_capacity = +d.battery_capacity;
+    d.ram_capacity = +d.ram_capacity; d.core_numbers = +d.core_numbers;
+  });
+  globalData = data;
+  
+  // Populate main device filter dropdown with clean names
+  const devices = Array.from(new Set(data.map(d => d.device_id)));
+  const sel = document.getElementById('device-hourly');
+  if (sel) {
+    devices.forEach(d => { 
+      const o = document.createElement('option'); 
+      o.value = d; 
+      o.text = cleanDeviceName(d); 
+      sel.add(o); 
+    });
+  }
+
+  // ISSUE 1: Connect Global Device Filter to renderAll()
+  document.getElementById('device-hourly').addEventListener('change', () => {
+    currentFilter.device = document.getElementById('device-hourly').value; 
+    renderAll();
+  });
+  
+  document.getElementById('reset-btn').addEventListener('click', () => {
+    currentFilter = { device: 'all', day: null, hour: null };
+    document.getElementById('device-hourly').value = 'all'; 
+    renderAll();
+  });
+  renderAll();
+}).catch(() => console.warn('final_energy_analysis_data_normalized.csv not found — exploration charts will be empty.'));
+
+d3.csv("component_contribution_data.csv").then(data => {
+  data.forEach(d => {
+    d.hour = +d.hour;
+    d.avg_cpu = +d.avg_cpu;
+    d.avg_screen_on = +d.avg_screen_on;
+    d.avg_ram_usage = +d.avg_ram_usage;
+  });
+  componentData = data;
+  renderComponentsContribution(filteredData());
+}).catch(() => {});
+
+d3.csv("enhanced_schedule_from_pickle.csv").then(scheduleData => {
+  scheduleData.forEach(d => { d.day_of_week = +d.day_of_week; d.hour = +d.hour; });
+  gaSchedule = scheduleData;
+  renderGASchedule();
+}).catch(() => {});
+
+d3.csv("parallel_category_data.csv").then(data => {
+  Plotly.newPlot("chart-parcats", [{
+    type: 'parcats',
+    dimensions: [
+      { label: 'Actual', values: data.map(d => d.drain_label_actual) },
+      { label: 'Optimized', values: data.map(d => d.drain_label_optimized) }
+    ],
+    line: { color: data.map(d => ({ Low: COL.green, Normal: COL.amber, High: COL.red }[d.drain_label_actual] || '#95a5a6')), shape: 'hspline', opacity: 0.8 }
+  }], layout({}), PLY_CONFIG);
+}).catch(() => {});
+
+function filteredData() {
+  return globalData.filter(d => {
+    if (currentFilter.device !== 'all' && d.device_id !== currentFilter.device) return false;
+    if (currentFilter.day !== null && d.day_of_week !== currentFilter.day) return false;
+    return true;
+  });
+}
+
+// Global update trigger for all charts
+function renderAll() {
+  const d = filteredData();
+  renderHourly(d); 
+  renderDayOfWeek(d); 
+  renderComponentsContribution(d);
+  renderConnectivity(d);
+  renderApps(d); 
+  renderDeviceComparison(d); 
+  renderGASchedule();
+  renderDistribution(d); 
+  renderCorrelation(d);
+}
+
+function renderHourly(data) {
+  const hours = [...Array(24).keys()];
+  const avg = (arr) => arr.length ? arr.reduce((a,b)=>a+b,0)/arr.length : 0;
+  
+  Plotly.newPlot('chart-hourly', [
+    { 
+      x: hours, 
+      y: hours.map(h => avg(data.filter(d=>d.hour===h).map(x=>x.sum_norm_device))),
+      name: 'P_norm_peak', 
+      type: 'scatter', 
+      mode: 'lines+markers', 
+      line: { color: COL.red, width: 2.5 }, 
+      marker: { size: 7 } 
+    },
+    { 
+      x: hours, 
+      y: hours.map(h => avg(data.filter(d=>d.hour===h).map(x=>x.sum_norm_battery))),
+      name: 'Battery Norm', 
+      type: 'scatter', 
+      mode: 'lines+markers', 
+      line: { color: COL.steel, width: 2.5 }, 
+      marker: { size: 7 },
+      yaxis: 'y2'
+    },
+  ], layout({ 
+      xaxis: { title: 'Hour of Day' }, 
+      yaxis: { 
+        title: 'Peak-Rate Peak-Rate Normalized Energy (P_norm_peak) (P_norm_peak)', 
+        titlefont: { color: COL.red }, 
+        tickfont: { color: COL.red } 
+      }, 
+      yaxis2: { 
+        title: 'Battery Norm Energy', 
+        titlefont: { color: COL.steel }, 
+        tickfont: { color: COL.steel }, 
+        overlaying: 'y', 
+        side: 'right', 
+        gridcolor: 'transparent'
+      },
+      legend: { orientation: 'h', y: -0.2 } 
+  }), PLY_CONFIG);
+}
+
+function renderDayOfWeek(data) {
+  const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const avg = (arr) => arr.length ? arr.reduce((a,b)=>a+b,0)/arr.length : 0;
+  const y = days.map((_,i) => avg(data.filter(d=>d.day_of_week===i).map(d=>d.sum_norm_device)));
+  Plotly.newPlot('chart-dow', [{ x: days, y, type: 'bar', marker: { color: COL.steel } }],
+    layout({ yaxis: { title: 'Peak-Rate Normalized Energy (P_norm_peak)' } }), PLY_CONFIG);
+  document.getElementById('chart-dow').on('plotly_click', pts => {
+    currentFilter.day = pts.points[0].pointIndex; renderAll();
+  });
+}
+
+function renderComponentsContribution(data) {
+  if (!componentData.length) return;
+  
+  // Filter component dataset based on current global device selection
+  let filteredComp = componentData;
+  if (currentFilter.device !== 'all') {
+    filteredComp = componentData.filter(d => d.device_id === currentFilter.device);
+  }
+  
+  // Aggregate component levels per hour across filtered devices
+  const hours = [...Array(24).keys()];
+  const avg = (arr) => arr.length ? arr.reduce((a,b)=>a+b,0)/arr.length : 0;
+  
+  const cpuY = hours.map(h => avg(filteredComp.filter(d => d.hour === h).map(d => d.avg_cpu)));
+  const screenY = hours.map(h => avg(filteredComp.filter(d => d.hour === h).map(d => d.avg_screen_on)));
+  const ramY = hours.map(h => avg(filteredComp.filter(d => d.hour === h).map(d => d.avg_ram_usage)));
+
+  Plotly.newPlot("chart-components-contribution", [
+    { 
+      x: hours, 
+      y: cpuY, 
+      name: 'CPU', 
+      type: 'scatter', 
+      mode: 'lines+markers', 
+      line: { color: COL.red, width: 2 }, 
+      marker: { size: 5 },
+      xaxis: 'x',
+      yaxis: 'y'
+    },
+    { 
+      x: hours, 
+      y: screenY, 
+      name: 'Screen', 
+      type: 'scatter', 
+      mode: 'lines+markers', 
+      line: { color: COL.amber, width: 2 }, 
+      marker: { size: 5 },
+      xaxis: 'x2',
+      yaxis: 'y2'
+    },
+    { 
+      x: hours, 
+      y: ramY, 
+      name: 'RAM', 
+      type: 'scatter', 
+      mode: 'lines+markers', 
+      line: { color: COL.steel, width: 2 }, 
+      marker: { size: 5 },
+      xaxis: 'x3',
+      yaxis: 'y3'
+    },
+  ], layout({
+    grid: { rows: 3, columns: 1, pattern: 'independent', roworder: 'top to bottom' },
+    xaxis: { title: 'Hour of Day', dtick: 1, gridcolor: COL.grid, anchor: 'y' },
+    xaxis2: { dtick: 1, gridcolor: COL.grid, anchor: 'y2', showticklabels: false },
+    xaxis3: { dtick: 1, gridcolor: COL.grid, anchor: 'y3', showticklabels: false },
+    yaxis: { title: 'CPU', gridcolor: COL.grid },
+    yaxis2: { title: 'Screen', gridcolor: COL.grid },
+    yaxis3: { title: 'RAM', gridcolor: COL.grid },
+    margin: { t: 18, l: 55, r: 18, b: 46 },
+    showlegend: false
+  }), PLY_CONFIG);
+}
+
+function renderConnectivity(data) {
+  Plotly.newPlot('chart-connectivity', [{
+    x: data.map(d => d.wifi_tx || 0), 
+    y: data.map(d => d.mobile_tx || 0),
+    mode: 'markers', 
+    type: 'scatter', 
+    text: data.map(d => `Device: ${cleanDeviceName(d.device_id)}`),
+    marker: { size: 8, color: '#6b5b95', opacity: 0.7 }
+  }], layout({ xaxis: { title: 'WiFi TX' }, yaxis: { title: 'Mobile TX' } }), PLY_CONFIG);
+}
+
+function renderApps(data) {
+  // Group apps activity by clean device names
+  const deviceMap = {};
+  data.forEach(d => {
+    const cleanName = cleanDeviceName(d.device_id);
+    if (!deviceMap[cleanName]) {
+      deviceMap[cleanName] = { fg: [], bg: [] };
+    }
+    deviceMap[cleanName].fg.push(d.num_foreground_apps);
+    deviceMap[cleanName].bg.push(d.num_background_apps);
+  });
+
+  const avg = (arr) => arr.length ? arr.reduce((a,b)=>a+b,0)/arr.length : 0;
+  const devices = Object.keys(deviceMap);
+  const fgAvg = devices.map(dev => avg(deviceMap[dev].fg));
+  const bgAvg = devices.map(dev => avg(deviceMap[dev].bg));
+  
+  Plotly.newPlot('chart-apps', [
+    { 
+      x: devices, 
+      y: fgAvg, 
+      name: 'Foreground', 
+      type: 'bar', 
+      marker: { color: COL.red },
+      xaxis: 'x',
+      yaxis: 'y'
+    },
+    { 
+      x: devices, 
+      y: bgAvg, 
+      name: 'Background', 
+      type: 'bar', 
+      marker: { color: COL.steel },
+      xaxis: 'x2',
+      yaxis: 'y2'
+    },
+  ], layout({
+    grid: { rows: 2, columns: 1, pattern: 'independent', roworder: 'top to bottom' },
+    xaxis: { title: 'Device', tickangle: -45, anchor: 'y', showticklabels: false },
+    xaxis2: { title: 'Device', tickangle: -45, anchor: 'y2' },
+    yaxis: { title: 'Foreground Apps', gridcolor: COL.grid },
+    yaxis2: { title: 'Background Apps', gridcolor: COL.grid },
+    margin: { t: 18, l: 65, r: 18, b: 90 },
+    showlegend: false
+  }), PLY_CONFIG);
+}
+
+function renderDeviceComparison(data) {
+  Plotly.newPlot('chart-device', [{
+    x: data.map(d => d.battery_capacity), 
+    y: data.map(d => d.sum_norm_device),
+    text: data.map(d => cleanDeviceName(d.device_id)), 
+    mode: 'markers', 
+    type: 'scatter',
+    marker: { size: 10, color: COL.steel, opacity: 0.8 }
+  }], layout({ xaxis: { title: 'Battery Capacity' }, yaxis: { title: 'Peak-Rate Normalized Energy (P_norm_peak)' } }), PLY_CONFIG);
+}
+
+function renderDistribution(data) {
+  Plotly.newPlot('chart-distribution', [{
+    x: data.map(d => d.sum_norm_device), type: 'histogram', marker: { color: COL.red, opacity: 0.8 }, nbinsx: 30
+  }], layout({ xaxis: { title: 'Peak-Rate Normalized Energy (P_norm_peak)' }, yaxis: { title: 'Count' } }), PLY_CONFIG);
+}
+
+function renderCorrelation(data) {
+  const keys = ['sum_norm_device','sum_norm_battery','avg_cpu','avg_screen_on','avg_ram_usage','num_foreground_apps','num_background_apps'];
+  const n = keys.length;
+  const matrix = Array.from({length:n}, () => Array(n).fill(0));
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const x = data.map(d=>d[keys[i]]), y = data.map(d=>d[keys[j]]);
+    const mx = x.reduce((a,b)=>a+b,0)/x.length, my = y.reduce((a,b)=>a+b,0)/y.length;
+    const cov = x.map((v,k)=>(v-mx)*(y[k]-my)).reduce((a,b)=>a+b,0)/x.length;
+    const sx = Math.sqrt(x.map(v=>Math.pow(v-mx,2)).reduce((a,b)=>a+b,0)/x.length);
+    const sy = Math.sqrt(y.map(v=>Math.pow(v-my,2)).reduce((a,b)=>a+b,0)/x.length);
+    matrix[i][j] = cov / (sx * sy) || 0;
+  }
+  Plotly.newPlot('chart-correlation', [{
+    z: matrix, x: keys, y: keys, type: 'heatmap',
+    colorscale: [[0,COL.red],[0.5,'#ffffff'],[1,COL.steel]], zmin: -1, zmax: 1,
+    colorbar: { title: 'r', len: 0.8 }
+  }], layout({ margin: { t: 18, l: 140, r: 18, b: 140 } }), PLY_CONFIG);
+}
+
+function renderGASchedule() {
+  if (!gaSchedule.length) return;
+  const el = document.getElementById('chart-ga-schedule');
+  
+  // Driven globally or defaults to first device if 'all' is chosen
+  let targetDevice = currentFilter.device;
+  if (targetDevice === 'all') {
+    const availableDevices = Array.from(new Set(gaSchedule.map(d => d.device_id)));
+    targetDevice = availableDevices[0] || 'all';
+  }
+
+  const ds = gaSchedule.filter(d => d.device_id === targetDevice);
+  if (!ds.length) { 
+    el.innerHTML = "<p style='padding:2rem;color:var(--muted);font-size:.82rem'>No schedule data for the selected device context.</p>"; 
+    return; 
+  }
+  
+  const labelMap = { Low: 0, Normal: 1, High: 2 };
+  const matrix = Array.from({length:7}, () => Array(24).fill(null));
+  ds.forEach(d => { matrix[d.day_of_week][d.hour] = labelMap[d.drain_label]; });
+  Plotly.newPlot('chart-ga-schedule', [{
+    z: matrix, type: 'heatmap',
+    colorscale: [[0,COL.green],[0.5,COL.amber],[1,COL.red]],
+    zmin: 0, zmax: 2, showscale: true,
+    colorbar: { tickvals:[0,1,2], ticktext:['Low','Normal','High'], len:0.8 }
+  }], layout({
+    title: { text: `Device: ${cleanDeviceName(targetDevice)}`, font: { size: 12, color: COL.muted } },
+    xaxis: { title: 'Hour of Day' },
+    yaxis: { title: 'Day', tickvals:[0,1,2,3,4,5,6], ticktext:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] },
+    margin: { t: 30, l: 60, r: 40, b: 46 }
+  }), PLY_CONFIG);
+}
+
+
+function setText(id, text) { const el = document.getElementById(id); if (el) el.textContent = text; }
+function showMissing(ids, msg) {
+  ids.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = "<p style='padding:1.5rem;color:var(--muted);font-size:.8rem'>" + msg + "</p>";
+  });
+}
+function refreshKPIsIfVisible() {
+  if (document.getElementById('view-aiml').classList.contains('active')) animateKPIs();
+}
+
+/* ─── PHASE 1: reads phase1_results.json ─────────── */
+(function renderPhase1() {
+  d3.json("phase1_results.json").catch(() => null).then(results => {
+    if (!results) {
+      console.warn("phase1_results.json not found. Run export_dashboard_data.py.");
+      showMissing(['ph1-cluster-sizes', 'ph1-radar', 'ph1-heatmap'],
+        "phase1_results.json not found. Run <code>python3 export_dashboard_data.py</code> in this folder, then reload.");
+      return;
+    }
+
+    const clusterIds = Object.keys(results.cluster_sizes).sort();
+    const sizes = clusterIds.map(id => results.cluster_sizes[id]);
+
+    const names = {};
+    const mobileIdx = results.radar_features.indexOf('avg_mobile_rx');
+    if (mobileIdx >= 0 && clusterIds.length > 1) {
+      const ranked = clusterIds.slice().sort((a, b) =>
+        results.cluster_profiles[b][mobileIdx] - results.cluster_profiles[a][mobileIdx]);
+      clusterIds.forEach(id => {
+        if (id === ranked[0]) names[id] = `C${id} — Mobile Power`;
+        else if (id === ranked[ranked.length - 1]) names[id] = `C${id} — WiFi-Efficient`;
+        else names[id] = `C${id} — Mixed Usage`;
+      });
+    } else {
+      clusterIds.forEach(id => names[id] = `Cluster ${id}`);
+    }
+    const clusterNames = clusterIds.map(id => names[id]);
+    const palette = [COL.steel, COL.green, COL.red, COL.amber, '#6b5b95'];
+    const colors = clusterIds.map((_, i) => palette[i % palette.length]);
+
+    const kpis = document.querySelectorAll('#ph1 .kpi-value');
+    kpis[0].dataset.target = results.n_clusters;
+    kpis[1].dataset.target = results.n_device_days;
+    kpis[2].dataset.target = results.silhouette_score;
+    kpis[3].dataset.target = results.n_unique_devices;
+    setText('ph1-strip-k', `MODEL: K-MEANS (k=${results.n_clusters})`);
+    setText('ph1-strip-n', `N=${results.n_device_days} DEVICE-DAYS`);
+    setText('ph1-strip-sil', `SILHOUETTE: ${results.silhouette_score.toFixed(3)}`);
+
+    Plotly.newPlot('ph1-cluster-sizes', [{
+      x: clusterNames, y: sizes, type: 'bar', marker: { color: colors },
+      text: sizes.map(s => s + ' days'), textposition: 'outside'
+    }], layout({ yaxis: { title: 'Device-Days', range: [0, Math.max(...sizes) * 1.25] }, showlegend: false }), PLY_CONFIG);
+
+    const features = results.radar_features;
+    const profiles = clusterIds.map(id => results.cluster_profiles[id]);
+    const maxVals = features.map((_, i) => Math.max(...profiles.map(p => p[i])));
+    const normalized = profiles.map(p => p.map((v, i) => maxVals[i] ? v / maxVals[i] : 0));
+
+    Plotly.newPlot('ph1-radar', clusterNames.map((name, ci) => ({
+      type: 'scatterpolar', name,
+      r: [...normalized[ci], normalized[ci][0]],
+      theta: [...features, features[0]],
+      fill: 'toself', opacity: 0.5,
+      line: { color: colors[ci], width: 2 }, marker: { color: colors[ci] }
+    })), layout({
+      polar: { radialaxis: { visible: true, range: [0, 1], gridcolor: COL.grid }, angularaxis: { gridcolor: COL.grid } },
+      legend: { orientation: 'h', y: -0.15 }, margin: { t: 26, l: 40, r: 40, b: 56 }
+    }), PLY_CONFIG);
+
+    Plotly.newPlot('ph1-heatmap', [{
+      z: normalized, x: features, y: clusterNames, type: 'heatmap',
+      colorscale: [[0, '#f4f7fa'], [1, COL.ink]], showscale: true,
+      colorbar: { title: 'Norm.', len: 0.8 },
+      text: normalized.map(row => row.map(v => v.toFixed(2))),
+      texttemplate: '%{text}', textfont: { size: 11, family: 'IBM Plex Mono' }
+    }], layout({ margin: { t: 18, l: 150, r: 40, b: 56 } }), PLY_CONFIG);
+
+    refreshKPIsIfVisible();
+  });
+})();
+
+/* ─── PHASE 2: reads phase2_results.json ─────────── */
+(function renderPhase2() {
+  d3.json("phase2_results.json").catch(() => null).then(results => {
+    if (!results) {
+      console.warn("phase2_results.json not found. Run export_dashboard_data.py.");
+      showMissing(['ph2-importance', 'ph2-r2-comparison', 'ph2-drain-dist'],
+        "phase2_results.json not found. Run <code>python3 export_dashboard_data.py</code> in this folder, then reload.");
+      return;
+    }
+
+    const kpis = document.querySelectorAll('#ph2 .kpi-value');
+    kpis[0].dataset.target = results.row_level_r2;
+    kpis[1].dataset.target = results.device_level_r2;
+    kpis[2].dataset.target = results.row_level_mae;
+    kpis[3].dataset.target = results.n_training_rows_strict;
+    setText('ph2-strip-n', `N=${results.n_training_rows_strict} TRAIN ROWS`);
+    setText('ph2-strip-r2', `R² (DEVICE-CV): ${results.device_level_r2.toFixed(2)}`);
+
+    const below = results.device_level_r2 < 0;
+    const dot = document.getElementById('ph2-status-dot');
+    const txt = document.getElementById('ph2-status-text');
+    const tone = below ? 'red' : 'amber';
+    dot.className = 'status-dot ' + tone;
+    txt.className = 'status-text ' + tone;
+    txt.textContent = below ? 'NOT PRODUCTION READY — BELOW BASELINE' : 'IMPROVING — REVALIDATE ON MORE DEVICES';
+
+    const entries = Object.entries(results.feature_importances).filter(([, v]) => v > 0).sort((a, b) => a[1] - b[1]);
+    Plotly.newPlot('ph2-importance', [{
+      x: entries.map(e => e[1]), y: entries.map(e => e[0]),
+      type: 'bar', orientation: 'h',
+      marker: { color: entries.map((e, i) => i === entries.length - 1 ? COL.red : COL.steel) }
+    }], layout({ xaxis: { title: 'Feature Importance' }, margin: { t: 18, l: 165, r: 24, b: 46 } }), PLY_CONFIG);
+
+    const topF = entries[entries.length - 1], ownRank = entries.slice().reverse().findIndex(e => e[0] === 'drain_rate_pct_per_hour') + 1;
+    setText('ph2-imp-sub', `Top predictor: ${topF[0]} (${topF[1].toFixed(3)})` +
+      (ownRank > 0 ? `. Yesterday's own drain rate ranks #${ownRank}.` : '.'));
+    const r2Labels = ['XGBoost<br>(row-level)', 'XGBoost<br>(device-level)', 'Global Mean<br>(device-level)', "Yesterday's Rate<br>(device-level)"];
+    const r2Values = [results.row_level_r2, results.device_level_r2, results.baseline_mean_device_r2, results.baseline_yesterday_device_r2];
+    Plotly.newPlot('ph2-r2-comparison', [{
+      x: r2Labels, y: r2Values, type: 'bar',
+      marker: { color: [COL.steelLt, COL.red, '#c9d1db', '#c9d1db'] },
+      text: r2Values.map(v => v.toFixed(3)), textposition: 'outside'
+    }], layout({
+      yaxis: { title: 'R²', zeroline: true, zerolinewidth: 1.5, zerolinecolor: COL.muted },
+      showlegend: false, margin: { t: 24, l: 52, r: 18, b: 70 }
+    }), PLY_CONFIG);
+
+    Plotly.newPlot('ph2-drain-dist', Object.keys(results.drain_rate_by_device).map(d => ({
+      type: 'box', name: cleanDeviceName(d), y: results.drain_rate_by_device[d],
+      marker: { color: COL.steel, opacity: 0.7 }, line: { color: COL.ink },
+      fillcolor: 'rgba(47,102,144,0.15)'
+    })), layout({ yaxis: { title: 'Drain Rate (% / hour)' }, xaxis: { title: 'Device' }, showlegend: false }), PLY_CONFIG);
+
+    refreshKPIsIfVisible();
+  });
+})();
+
+/* ─── PHASE 3: reads anomaly_scores.csv ──────────── */
+(function renderPhase3() {
+  d3.csv("anomaly_scores.csv").catch(() => null).then(data => {
+    if (!data) {
+      console.warn("anomaly_scores.csv not found.");
+      showMissing(['ph3-timeline', 'ph3-breakdown', 'ph3-ranked'], "anomaly_scores.csv not found in this folder.");
+      return;
+    }
+    data.forEach(d => {
+      d.anomaly_score = d.anomaly_score === '' ? null : +d.anomaly_score;
+      d.anomaly_flag = +d.anomaly_flag;
+      d.persona_anomaly = d.persona_anomaly === '' ? null : +d.persona_anomaly;
+      d.battery_drain = +d.battery_drain;
+      d._date = d.date.length === 8 ? `${d.date.slice(0, 4)}-${d.date.slice(4, 6)}-${d.date.slice(6, 8)}` : d.date;
+    });
+
+    const scored = data.filter(d => d.anomaly_score !== null);
+    const anomalous = scored.filter(d => d.anomaly_flag === -1);
+    const normalRows = scored.filter(d => d.anomaly_flag === 1);
+    const skipped = data.filter(d => d.anomaly_score === null);
+    const doubleFlagged = anomalous.filter(d => d.persona_anomaly === 1);
+
+    const kpis = document.querySelectorAll('#ph3 .kpi-value');
+    kpis[0].dataset.target = anomalous.length;
+    kpis[1].dataset.target = new Set(scored.map(d => d.device_id)).size;
+    kpis[2].dataset.target = new Set(skipped.map(d => d.device_id)).size;
+    kpis[3].dataset.target = doubleFlagged.length;
+    setText('ph3-strip-flag', `${anomalous.length} FLAGGED / ${data.length}`);
+
+    const devices = Array.from(new Set(scored.map(d => d.device_id)));
+    const palette = [COL.red, COL.steel, COL.green, COL.amber, '#6b5b95', '#8e6c3a'];
+    const colorOf = {}; devices.forEach((d, i) => colorOf[d] = palette[i % palette.length]);
+
+    const traces = devices.flatMap(dev => {
+      const pts = scored.filter(p => p.device_id === dev);
+      const norm = pts.filter(p => p.anomaly_flag === 1);
+      const anom = pts.filter(p => p.anomaly_flag === -1);
+      const cName = cleanDeviceName(dev);
+      return [
+        { x: norm.map(p => p._date), y: norm.map(p => p.anomaly_score), mode: 'markers', name: cName + ' normal',
+          marker: { color: colorOf[dev], size: 6, opacity: 0.55, symbol: 'circle' }, showlegend: false },
+        { x: anom.map(p => p._date), y: anom.map(p => p.anomaly_score), mode: 'markers', name: cName,
+          marker: { color: colorOf[dev], size: 11, symbol: 'x', line: { width: 2, color: colorOf[dev] } } }
+      ];
+    });
+    if (anomalous.length) {
+      const boundary = Math.max(...anomalous.map(d => d.anomaly_score));
+      traces.push({ x: [d3.min(scored, d => d._date), d3.max(scored, d => d._date)], y: [boundary, boundary],
+        mode: 'lines', name: 'Approx. Decision Boundary', line: { color: COL.red, dash: 'dash', width: 1.5 } });
+    }
+    Plotly.newPlot('ph3-timeline', traces, layout({
+      xaxis: { title: 'Date', type: 'date' }, yaxis: { title: 'Anomaly Score (lower = more anomalous)' },
+      legend: { orientation: 'h', y: -0.2 }
+    }), PLY_CONFIG);
+
+    const allDevices = Array.from(new Set(data.map(d => d.device_id)));
+    const short = allDevices.map(d => cleanDeviceName(d));
+    const count = (rows, dev) => rows.filter(d => d.device_id === dev).length;
+    Plotly.newPlot('ph3-breakdown', [
+      { x: short, y: allDevices.map(d => count(normalRows, d)), name: 'Normal', type: 'bar', marker: { color: COL.steel } },
+      { x: short, y: allDevices.map(d => count(anomalous, d)), name: 'Anomalous', type: 'bar', marker: { color: COL.red } },
+      { x: short, y: allDevices.map(d => count(skipped, d)), name: 'Insufficient History', type: 'bar', marker: { color: '#dde3ec' } },
+    ], layout({ barmode: 'stack', xaxis: { title: 'Device', tickangle: -45 }, yaxis: { title: 'Device-Days' }, legend: { orientation: 'h' } }), PLY_CONFIG);
+
+    const top = anomalous.slice().sort((a, b) => a.anomaly_score - b.anomaly_score).slice(0, 8).reverse();
+    Plotly.newPlot('ph3-ranked', [{
+      y: top.map(d => `${cleanDeviceName(d.device_id)} · ${d._date}`), x: top.map(d => d.anomaly_score),
+      type: 'bar', orientation: 'h',
+      marker: { color: top.map(d => d.battery_drain < 20 ? COL.steel : COL.red) },
+      text: top.map(d => `drain=${d.battery_drain}%`), textposition: 'outside'
+    }], layout({ xaxis: { title: 'Anomaly Score' }, margin: { t: 18, l: 170, r: 90, b: 46 }, showlegend: false }), PLY_CONFIG);
+
+    refreshKPIsIfVisible();
+  });
+})();
+
+/* ─── PHASE 4: reads q_policy.json + training_eval.json ─── */
+(function renderPhase4() {
+  Promise.all([
+    d3.json("q_policy.json").catch(() => null),
+    d3.json("training_eval.json").catch(() => null),
+  ]).then(([policyData, evalData]) => {
+    if (!policyData || !evalData) {
+      console.warn("q_policy.json / training_eval.json not found.");
+      showMissing(['ph4-policy', 'ph4-comparison', 'ph4-qtable'], "q_policy.json / training_eval.json not found in this folder.");
+      return;
+    }
+
+    const buckets = policyData.policy.map(p => p.battery_range_pct);
+    const actions = ['RUN_NOW', 'DEFER_30MIN', 'DEFER_CHARGING'];
+    const actionColors = { RUN_NOW: COL.red, DEFER_30MIN: COL.steel, DEFER_CHARGING: COL.green };
+    const greedy = policyData.policy.map(p => p.greedy_action_id);
+    const qTable = policyData.policy.map(p => actions.map(a => p.q_values[a]));
+
+    const kpis = document.querySelectorAll('#ph4 .kpi-value');
+    kpis[0].dataset.target = evalData.reward_improvement_pct;
+    kpis[1].dataset.target = evalData.battery_improvement_pct_points;
+    kpis[1].dataset.prefix = evalData.battery_improvement_pct_points >= 0 ? '+' : '';
+    kpis[2].dataset.target = policyData.training_episodes;
+    kpis[3].dataset.target = policyData.policy.length * actions.length;
+    setText('ph4-strip-ep', `${policyData.training_episodes} EPISODES`);
+
+    Plotly.newPlot('ph4-policy', [{
+      y: buckets, x: buckets.map(() => 1), type: 'bar', orientation: 'h',
+      marker: { color: greedy.map(a => actionColors[actions[a]]) },
+      text: greedy.map(a => actions[a]), textposition: 'inside',
+      textfont: { color: '#fff', size: 11, family: 'IBM Plex Mono, monospace' },
+      hovertemplate: '%{y}: <b>%{text}</b><extra></extra>'
+    }], layout({ xaxis: { visible: false }, margin: { t: 18, l: 80, r: 18, b: 30 }, showlegend: false }), PLY_CONFIG);
+
+    Plotly.newPlot('ph4-comparison', [{
+      x: ['Mean Reward', 'Final Battery %'], y: [evalData.agent_mean_reward, evalData.agent_mean_final_battery],
+      name: 'Trained Agent', type: 'bar', marker: { color: COL.steel }
+    }, {
+      x: ['Mean Reward', 'Final Battery %'], y: [evalData.baseline_mean_reward, evalData.baseline_mean_final_battery],
+      name: 'Random Baseline', type: 'bar', marker: { color: '#c9d1db' }
+    }], layout({ barmode: 'group', yaxis: { title: 'Value', zeroline: true }, legend: { orientation: 'h' } }), PLY_CONFIG);
+
+    Plotly.newPlot('ph4-qtable', [{
+      z: qTable, x: actions, y: buckets, type: 'heatmap',
+      colorscale: [[0, COL.ink], [1, '#eef1f5']], showscale: true, colorbar: { title: 'Q-value', len: 0.8 },
+      text: qTable.map((row, ri) => row.map((v, ci) => ci === greedy[ri] ? `★ ${v.toFixed(2)}` : v.toFixed(2))),
+      texttemplate: '%{text}', textfont: { size: 11, family: 'IBM Plex Mono, monospace', color: '#e2e8f0' }
+    }], layout({ xaxis: { title: 'Action' }, yaxis: { title: 'Battery Level Bucket' }, margin: { t: 18, l: 90, r: 40, b: 56 } }), PLY_CONFIG);
+
+    const table = document.getElementById('ph4-policy-table');
+    table.innerHTML = '<thead><tr><th>Battery Range</th><th>Greedy Action</th><th>Q: Run</th><th>Q: Defer 30m</th><th>Q: Defer Charge</th></tr></thead>';
+    const body = document.createElement('tbody');
+    const cls = { RUN_NOW: 'action-run', DEFER_30MIN: 'action-defer', DEFER_CHARGING: 'action-charge' };
+    buckets.forEach((b, i) => {
+      const a = actions[greedy[i]];
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td><strong>${b}</strong></td>
+        <td><span class="action-badge ${cls[a]}"><span class="dot"></span>${a}</span></td>
+        <td style="font-family:var(--f-mono)">${qTable[i][0].toFixed(3)}</td>
+        <td style="font-family:var(--f-mono)">${qTable[i][1].toFixed(3)}</td>
+        <td style="font-family:var(--f-mono)">${qTable[i][2].toFixed(3)}</td>`;
+      body.appendChild(tr);
+    });
+    table.appendChild(body);
+
+    refreshKPIsIfVisible();
+  });
+})();
+
+</script>
+</body>
+</html>
